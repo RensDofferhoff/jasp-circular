@@ -16,7 +16,6 @@ from typing import Any
 
 import numpy as np
 import polars as pl
-import pyarrow as pa
 import pytest
 from scipy import stats
 
@@ -530,7 +529,7 @@ def test_layer3_d11_tokens_unicode_integer_factor_and_order_preservation(tmp_pat
             "contBinom": pl.Series([0, 1] * (n // 2), dtype=pl.Int64),
         }
     )
-    ds, d2t = jt.make_encoded_dataset(df, tmp_path / "enc_av2", dataset_id="enc-ds")
+    ds, d2t = jt.make_encoded_dataset(df, tmp_path / "enc_v3", dataset_id="enc-ds")
 
     # Verify non-alphabetical factor order preserved in Descriptives!
     r_desc = jt.run(
