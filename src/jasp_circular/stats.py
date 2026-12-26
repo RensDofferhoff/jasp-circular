@@ -117,7 +117,8 @@ def a1inv(x: float) -> float:
     if x < 0.85:
         return -0.4 + 1.39 * x + 0.43 / (1.0 - x)
     if x < 1.0:
-        return 1.0 / (x**3 - 4.0 * x**2 + 3.0 * x)
+        denom = x * (1.0 - x) * (3.0 - x)
+        return float("inf") if denom <= 0.0 else 1.0 / denom
     return float("inf")
 
 
