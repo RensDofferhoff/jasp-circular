@@ -23,6 +23,7 @@ from ._common import (
     is_zero_variance,
     ordered_factor_levels,
     resolve_period,
+    series_to_float64,
 )
 from .stats import (
     circular_mean_components,
@@ -49,11 +50,7 @@ def _extract_dep_and_factor(
 ) -> tuple[np.ndarray, list[str | None], list[str], bool]:
     """Return `(dep_float, fac_str_list, ordered_levels, has_inf)`."""
     df = sub.to_polars()
-    raw = df[dep_col].to_numpy(allow_copy=True)
-    if raw.dtype.kind == "O":
-        dep = np.array([float("nan") if x is None else float(x) for x in raw], dtype=np.float64)
-    else:
-        dep = raw.astype(np.float64, copy=False)
+    dep = series_to_float64(df[dep_col])
     has_inf = bool(np.any(np.isinf(dep)))
     fac_vals = factor_strings(df[fac_col])
     levels = ordered_factor_levels(df[fac_col])
@@ -121,11 +118,7 @@ def _compute_harrison_kanji_step(
     sub: jasp.DatasetView, dep_col: str, fac1_col: str, fac2_col: str, period_value: float
 ) -> dict[str, Any]:
     df = sub.to_polars()
-    raw = df[dep_col].to_numpy(allow_copy=True)
-    if raw.dtype.kind == "O":
-        dep = np.array([float("nan") if x is None else float(x) for x in raw], dtype=np.float64)
-    else:
-        dep = raw.astype(np.float64, copy=False)
+    dep = series_to_float64(df[dep_col])
     f1_all = factor_strings(df[fac1_col])
     f2_all = factor_strings(df[fac2_col])
     f1_levels_full = ordered_factor_levels(df[fac1_col])

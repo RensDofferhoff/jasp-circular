@@ -62,21 +62,26 @@ def decode_label(data: jasp.Dataset, col: str) -> str:
 
 
 def ordered_factor_levels(series: pl.Series) -> list[str]:
-    """Return categorical factor levels preserving metadata/first-seen order (never sorted)."""
+    """Return categorical factor levels preserving metadata/first-seen order (consistent with `factor_strings`)."""
+    if isinstance(series.dtype, pl.Enum):
+        return jasp.factor_levels(series)
+    if series.dtype.is_float():
+        clean = series.drop_nulls().drop_nans().unique().sort().to_list()
+        return [jasp.format_level_value(v) for v in clean]
+    if series.dtype == pl.Boolean:
+        clean = series.drop_nulls().unique().sort().to_list()
+        return [jasp.format_level_value(v) for v in clean]
     return jasp.factor_levels(series)
 
 
 def factor_strings(series: pl.Series) -> list[str | None]:
-    """Convert a Polars factor/string/numeric series into nullable string labels."""
-    out: list[str | None] = []
-    for v in series.to_list():
-        if v is None:
-            out.append(None)
-        elif isinstance(v, float) and math.isnan(v):
-            out.append(None)
-        else:
-            out.append(str(v))
-    return out
+    """Convert a Polars factor/string/numeric series into nullable string labels via `jasp-sdk`."""
+    return jasp.series_to_factor_labels(series)
+
+
+def series_to_float64(series: pl.Series) -> np.ndarray:
+    """Convert any Polars Series to float64 with nulls mapped to NaN via `jasp.series_to_numeric`."""
+    return jasp.series_to_numeric(series).fill_null(float("nan")).to_numpy().astype(np.float64, copy=False)
 
 
 def extract_float_array(series: pl.Series) -> tuple[np.ndarray, int, int, bool]:
@@ -84,14 +89,7 @@ def extract_float_array(series: pl.Series) -> tuple[np.ndarray, int, int, bool]:
 
     Returns `(valid_values, n_valid, n_missing, has_inf)`.
     """
-    raw = series.to_numpy(allow_copy=True)
-    if raw.dtype.kind == "O":
-        arr = np.array(
-            [float("nan") if x is None else float(x) for x in raw],
-            dtype=np.float64,
-        )
-    else:
-        arr = raw.astype(np.float64, copy=False)
+    arr = series_to_float64(series)
     is_missing = np.isnan(arr)
     has_inf = bool(np.any(np.isinf(arr)))
     valid = arr[~is_missing]
@@ -124,14 +122,7 @@ def extract_group_series(
         col_series = df[var_col]
         row_ids = base_ids
 
-    raw = col_series.to_numpy(allow_copy=True)
-    if raw.dtype.kind == "O":
-        arr = np.array(
-            [float("nan") if x is None else float(x) for x in raw],
-            dtype=np.float64,
-        )
-    else:
-        arr = raw.astype(np.float64, copy=False)
+    arr = series_to_float64(col_series)
     is_missing = np.isnan(arr)
     has_inf = bool(np.any(np.isinf(arr)))
     valid_mask = ~is_missing
