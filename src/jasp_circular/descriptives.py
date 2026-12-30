@@ -6,7 +6,7 @@ import math
 from typing import Any
 
 import numpy as np
-from pydantic import Field, model_validator
+from pydantic import Field
 
 import jasp
 
@@ -14,15 +14,11 @@ from ._common import (
     CITATION_CIRCULAR,
     CITATION_MODULE,
     CircularBaseOptions,
-    coerce_bool,
-    coerce_single_str,
-    coerce_str_list,
     decode_label,
     emit_error,
     extract_group_series,
     ordered_factor_levels,
     resolve_period,
-    safe_slug,
 )
 from .plots import build_circular_distribution_plot
 from .stats import compute_circular_descriptives
@@ -31,48 +27,20 @@ from .stats import compute_circular_descriptives
 class CircularDescriptivesOptions(CircularBaseOptions):
     """Pydantic options matching `CircularStatisticsDescriptives.qml` and `common/Period.qml`."""
 
-    variables: list[str] = Field(default_factory=list, alias="variables")
-    split_variable: str = Field(default="", alias="splitVariable")
+    variables: jasp.QmlVars = Field(default_factory=list)
+    split_variable: jasp.QmlVar = ""
 
-    distribution_plot: bool = Field(default=False, alias="distributionPlot")
-    distribution_plot_point_stack: bool = Field(default=False, alias="distributionPlotPointStack")
-    distribution_plot_mean_vector: bool = Field(default=False, alias="distributionPlotMeanVector")
-    distribution_plot_histogram: bool = Field(default=False, alias="distributionPlotHistogram")
+    distribution_plot: jasp.QmlBool = False
+    distribution_plot_point_stack: jasp.QmlBool = False
+    distribution_plot_mean_vector: jasp.QmlBool = False
+    distribution_plot_histogram: jasp.QmlBool = False
 
-    mean_direction: bool = Field(default=True, alias="meanDirection")
-    mean_length: bool = Field(default=False, alias="meanLength")
-    median: bool = Field(default=False, alias="median")
-    standard_deviation: bool = Field(default=True, alias="standardDeviation")
-    variance: bool = Field(default=False, alias="variance")
-    circ_range: bool = Field(default=False, alias="range")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _coerce_fields(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        out = dict(data)
-        if "variables" in out:
-            out["variables"] = coerce_str_list(out["variables"])
-        if "splitVariable" in out:
-            out["splitVariable"] = coerce_single_str(out["splitVariable"])
-        elif "split_variable" in out:
-            out["split_variable"] = coerce_single_str(out["split_variable"])
-        for key, default in (
-            ("distributionPlot", False),
-            ("distributionPlotPointStack", False),
-            ("distributionPlotMeanVector", False),
-            ("distributionPlotHistogram", False),
-            ("meanDirection", True),
-            ("meanLength", False),
-            ("median", False),
-            ("standardDeviation", True),
-            ("variance", False),
-            ("range", False),
-        ):
-            if key in out:
-                out[key] = coerce_bool(out[key], default)
-        return out
+    mean_direction: jasp.QmlBool = True
+    mean_length: jasp.QmlBool = False
+    median: jasp.QmlBool = False
+    standard_deviation: jasp.QmlBool = True
+    variance: jasp.QmlBool = False
+    circ_range: jasp.QmlBool = Field(default=False, alias="range")
 
 
 @jasp.step(cache="auto")
@@ -297,11 +265,11 @@ def circular_descriptives(data: jasp.Dataset, opts: CircularDescriptivesOptions)
         if wants_split:
             for vi, var in enumerate(variables):
                 var_label = decode_label(data, var)
-                var_sec_id = safe_slug("plots_var", str(vi), var_label)
+                var_sec_id = jasp.safe_slug_id("plots_var", var_label, vi)
                 lvl_nodes: list[jasp.ResultNode] = []
                 for li, lvl in enumerate(split_levels):
                     match = next(res for v, lv, res in computed if v == var and lv == lvl)
-                    plot_id = safe_slug("plots_dist", str(vi), var_label, str(li), lvl)
+                    plot_id = jasp.safe_slug_id("plots_dist", f"{var_label}_{li}_{lvl}", vi)
                     lvl_nodes.append(_plot_node(plot_id, lvl, match, var_label))
                 plot_children.append(
                     jasp.SectionNode(id=var_sec_id, title=var_label, children=lvl_nodes)
@@ -309,7 +277,7 @@ def circular_descriptives(data: jasp.Dataset, opts: CircularDescriptivesOptions)
         else:
             for vi, (var, _lvl, res) in enumerate(computed):
                 var_label = decode_label(data, var)
-                plot_id = safe_slug("plots_dist", str(vi), var_label)
+                plot_id = jasp.safe_slug_id("plots_dist", var_label, vi)
                 plot_children.append(_plot_node(plot_id, var_label, res, var_label))
         report.section("plots", "Circular Descriptives Plots", plot_children)
 

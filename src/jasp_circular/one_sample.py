@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator
 
 import jasp
 
@@ -18,17 +18,12 @@ from ._common import (
     CircularBaseOptions,
     check_concentration_error,
     coerce_alpha_str,
-    coerce_bool,
-    coerce_float,
-    coerce_single_str,
-    coerce_str_list,
     decode_label,
     emit_error,
     extract_group_series,
     is_zero_variance,
     ordered_factor_levels,
     resolve_period,
-    safe_slug,
 )
 from .stats import (
     circular_mean_components,
@@ -43,51 +38,22 @@ from .stats import (
 class CircularOneSampleOptions(CircularBaseOptions):
     """Pydantic options matching `CircularStatisticsOneSampleTests.qml` and `common/Period.qml`."""
 
-    variables: list[str] = Field(default_factory=list, alias="variables")
-    split_variable: str = Field(default="", alias="splitVariable")
+    variables: jasp.QmlVars = Field(default_factory=list)
+    split_variable: jasp.QmlVar = ""
 
-    rao: bool = Field(default=True, alias="rao")
-    rao_alpha: AlphaChoice = Field(default="0.01", alias="raoAlpha")
-    rayleigh: bool = Field(default=False, alias="rayleigh")
-    modified_rayleigh: bool = Field(default=False, alias="modifiedRayleigh")
-    test_value: float = Field(default=180.0, alias="testValue")
+    rao: jasp.QmlBool = True
+    rao_alpha: AlphaChoice = "0.01"
+    rayleigh: jasp.QmlBool = False
+    modified_rayleigh: jasp.QmlBool = False
+    test_value: jasp.QmlFloat = 180.0
 
-    von_mises_check: bool = Field(default=False, alias="vonMisesCheck")
-    von_mises_check_alpha: AlphaChoice = Field(default="0.01", alias="vonMisesCheckAlpha")
+    von_mises_check: jasp.QmlBool = False
+    von_mises_check_alpha: AlphaChoice = "0.01"
 
-    @model_validator(mode="before")
+    @field_validator("rao_alpha", "von_mises_check_alpha", mode="before")
     @classmethod
-    def _coerce_fields(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        out = dict(data)
-        if "variables" in out:
-            out["variables"] = coerce_str_list(out["variables"])
-        if "splitVariable" in out:
-            out["splitVariable"] = coerce_single_str(out["splitVariable"])
-        elif "split_variable" in out:
-            out["split_variable"] = coerce_single_str(out["split_variable"])
-        for key, default in (
-            ("rao", True),
-            ("rayleigh", False),
-            ("modifiedRayleigh", False),
-            ("vonMisesCheck", False),
-        ):
-            if key in out:
-                out[key] = coerce_bool(out[key], default)
-        if "raoAlpha" in out:
-            out["raoAlpha"] = coerce_alpha_str(out["raoAlpha"], "0.01")
-        elif "rao_alpha" in out:
-            out["rao_alpha"] = coerce_alpha_str(out["rao_alpha"], "0.01")
-        if "vonMisesCheckAlpha" in out:
-            out["vonMisesCheckAlpha"] = coerce_alpha_str(out["vonMisesCheckAlpha"], "0.01")
-        elif "von_mises_check_alpha" in out:
-            out["von_mises_check_alpha"] = coerce_alpha_str(out["von_mises_check_alpha"], "0.01")
-        if "testValue" in out:
-            out["testValue"] = coerce_float(out["testValue"], 180.0)
-        elif "test_value" in out:
-            out["test_value"] = coerce_float(out["test_value"], 180.0)
-        return out
+    def _coerce_alpha(cls, v: Any) -> str:
+        return coerce_alpha_str(v, "0.01")
 
 
 @jasp.step(cache="auto")
@@ -340,7 +306,7 @@ def circular_one_sample_tests(data: jasp.Dataset, opts: CircularOneSampleOptions
                 rows.append(row)
                 fns.append(
                     jasp.Footnote(
-                        id=safe_slug("fn_rao", str(si), var_label, lvl or ""),
+                        id=jasp.safe_slug_id("fn_rao", f"{var_label}_{lvl or ''}", si),
                         text=rao_fn_text,
                         target=jasp.FootnoteTarget(row=ridx, col="testName"),
                     )
@@ -400,7 +366,7 @@ def circular_one_sample_tests(data: jasp.Dataset, opts: CircularOneSampleOptions
             if float(res["kappa"]) < 1.0:
                 vm_fns.append(
                     jasp.Footnote(
-                        id=safe_slug("fn_kappa", str(si), var_label, lvl or ""),
+                        id=jasp.safe_slug_id("fn_kappa", f"{var_label}_{lvl or ''}", si),
                         text="Do not trust a significant result where κ is small (< 1). The data could rather be uniform.",
                         target=jasp.FootnoteTarget(row=ridx, col="kappa"),
                     )

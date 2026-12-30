@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 import polars as pl
-from pydantic import Field, model_validator
+from pydantic import Field
 
 import jasp
 
@@ -17,16 +17,12 @@ from ._common import (
     CITATION_MODULE,
     CircularBaseOptions,
     check_concentration_error,
-    coerce_bool,
-    coerce_single_str,
-    coerce_str_list,
     decode_label,
     emit_error,
     factor_strings,
     is_zero_variance,
     ordered_factor_levels,
     resolve_period,
-    safe_slug,
 )
 from .stats import (
     circular_mean_components,
@@ -40,33 +36,12 @@ from .stats import (
 class CircularMultipleSampleOptions(CircularBaseOptions):
     """Pydantic options matching `CircularStatisticsMultipleSampleTests.qml` and `common/Period.qml`."""
 
-    dependent: str = Field(default="", alias="dependent")
-    fixed_factors: list[str] = Field(default_factory=list, alias="fixedFactors")
+    dependent: jasp.QmlVar = ""
+    fixed_factors: jasp.QmlVars = Field(default_factory=list)
 
-    watson_williams: bool = Field(default=False, alias="watsonWilliams")
-    watson_wheeler: bool = Field(default=True, alias="watsonWheeler")
-    harrison_kanji: bool = Field(default=False, alias="harrisonKanji")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _coerce_fields(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        out = dict(data)
-        if "dependent" in out:
-            out["dependent"] = coerce_single_str(out["dependent"])
-        if "fixedFactors" in out:
-            out["fixedFactors"] = coerce_str_list(out["fixedFactors"])
-        elif "fixed_factors" in out:
-            out["fixed_factors"] = coerce_str_list(out["fixed_factors"])
-        for key, default in (
-            ("watsonWilliams", False),
-            ("watsonWheeler", True),
-            ("harrisonKanji", False),
-        ):
-            if key in out:
-                out[key] = coerce_bool(out[key], default)
-        return out
+    watson_williams: jasp.QmlBool = False
+    watson_wheeler: jasp.QmlBool = True
+    harrison_kanji: jasp.QmlBool = False
 
 
 def _extract_dep_and_factor(
@@ -377,7 +352,7 @@ def circular_multiple_sample_tests(
                 if math.isfinite(eq_p) and eq_p < 0.05:
                     fns.append(
                         jasp.Footnote(
-                            id=safe_slug("warn_ww_kappa", str(fi), fac_label),
+                            id=jasp.safe_slug_id("warn_ww_kappa", fac_label, fi),
                             text=(
                                 f"Warning. Concentration parameters ({res['kappas_str']}) not equal "
                                 f"between the groups of factor {fac_label}. "
@@ -403,7 +378,7 @@ def circular_multiple_sample_tests(
                 if not bool(res["has_ten_per_group"]):
                     fns.append(
                         jasp.Footnote(
-                            id=safe_slug("warn_ww_n", str(fi), fac_label),
+                            id=jasp.safe_slug_id("warn_ww_n", fac_label, fi),
                             text=(
                                 f"Warning. Some groups of factor {fac_label} contain less than 10 "
                                 "measurements. The Watson-Wheeler test might not be applicable."
@@ -414,7 +389,7 @@ def circular_multiple_sample_tests(
                 if bool(res["has_ties"]):
                     fns.append(
                         jasp.Footnote(
-                            id=safe_slug("note_ww_ties", str(fi), fac_label),
+                            id=jasp.safe_slug_id("note_ww_ties", fac_label, fi),
                             text=(
                                 "Tied circular observations were assigned deterministic average ranks "
                                 "for the Watson-Wheeler test."

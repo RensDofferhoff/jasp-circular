@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 import numpy as np
 import polars as pl
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import field_validator
 
 import jasp
 
@@ -31,83 +31,11 @@ CITATION_HARRISON = (
 )
 
 
-def unwrap_qml(val: Any) -> Any:
-    """Unwrap Qt/QML wire envelopes (`{value, types}`, `{value, optionKey}`, `{$jaspFloat}`)."""
-    while isinstance(val, dict):
-        if "$jaspFloat" in val:
-            raw = str(val["$jaspFloat"]).strip().lower()
-            if raw in ("inf", "+inf", "infinity", "+infinity"):
-                return float("inf")
-            if raw in ("-inf", "-infinity"):
-                return float("-inf")
-            if raw == "nan":
-                return float("nan")
-            return float(raw)
-        if "value" in val and ("types" in val or "optionKey" in val or len(val) == 1):
-            val = val["value"]
-            continue
-        break
-    return val
-
-
-def coerce_str_list(val: Any) -> list[str]:
-    v = unwrap_qml(val)
-    if v is None:
-        return []
-    if isinstance(v, str):
-        return [v] if v else []
-    if isinstance(v, (list, tuple)):
-        out: list[str] = []
-        for item in v:
-            u = unwrap_qml(item)
-            if isinstance(u, str) and u:
-                out.append(u)
-            elif u is not None and not isinstance(u, (dict, list, tuple)):
-                s = str(u)
-                if s:
-                    out.append(s)
-        return out
-    return []
-
-
-def coerce_single_str(val: Any) -> str:
-    v = unwrap_qml(val)
-    if v is None:
-        return ""
-    if isinstance(v, (list, tuple)):
-        return coerce_single_str(v[0]) if v else ""
-    return str(v)
-
-
-def coerce_bool(val: Any, default: bool = False) -> bool:
-    v = unwrap_qml(val)
-    if v is None:
-        return default
-    if isinstance(v, bool):
-        return v
-    if isinstance(v, (int, float)):
-        return bool(v)
-    if isinstance(v, str):
-        return v.strip().lower() in ("true", "1", "yes", "on")
-    return default
-
-
-def coerce_float(val: Any, default: float) -> float:
-    v = unwrap_qml(val)
-    if v is None or v == "":
-        return default
-    if isinstance(v, (list, tuple)):
-        return coerce_float(v[0], default) if v else default
-    return float(v)
-
-
 def coerce_alpha_str(val: Any, default: str = "0.01") -> str:
     """Normalize alpha radio values (`'0.01'`, `0.01`, `['0.05']`, `{value: ...}`)."""
-    v = unwrap_qml(val)
+    v = jasp.qml.unwrap_component_scalar(val)
     if v is None or v == "":
         return default
-    if isinstance(v, (list, tuple)):
-        return coerce_alpha_str(v[0], default) if v else default
     f = float(v)
     for target in (0.001, 0.01, 0.05, 0.1):
         if math.isclose(f, target, rel_tol=1e-9, abs_tol=1e-12):
@@ -126,11 +54,6 @@ def resolve_period(period: str, custom_period: float) -> float:
     if not math.isfinite(val) or val <= 0.0:
         raise ValueError(f"Period must be a finite positive number, got {custom_period!r}.")
     return val
-
-
-def safe_slug(prefix: str, *parts: str) -> str:
-    """Create a D11-token-safe structural node/footnote ID."""
-    return jasp.slug_node_id("_".join(p for p in (prefix, *parts) if p))
 
 
 def decode_label(data: jasp.Dataset, col: str) -> str:
@@ -258,29 +181,18 @@ def format_period_footnote_text(period: str) -> list[dict[str, Any]]:
 def emit_error(report: jasp.Report, code: str, message: str, *, title: str = "Error") -> jasp.Report:
     """Record a structured diagnostic and user-visible error callout on `report`."""
     report.diagnose("error", code, message)
-    report.callout(safe_slug("error", code), message, level="error", title=title)
+    report.callout(jasp.safe_slug_id("error", code), message, level="error", title=title)
     return report
 
 
-class CircularBaseOptions(BaseModel):
+class CircularBaseOptions(jasp.OptionsModel):
     """Shared Pydantic base config with QML wire unwrapping and period fields."""
 
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+    period: PeriodMode = "pi2"
+    custom_period: jasp.QmlFloat = 360.0
 
-    period: PeriodMode = Field(default="pi2", alias="period")
-    custom_period: float = Field(default=360.0, alias="customPeriod")
-
-    @model_validator(mode="before")
+    @field_validator("period", mode="before")
     @classmethod
-    def _unwrap_period_fields(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        out = dict(data)
-        if "period" in out:
-            p = coerce_single_str(out["period"])
-            out["period"] = p if p in ("pi", "pi2", "custom") else "pi2"
-        if "customPeriod" in out:
-            out["customPeriod"] = coerce_float(out["customPeriod"], 360.0)
-        elif "custom_period" in out:
-            out["custom_period"] = coerce_float(out["custom_period"], 360.0)
-        return out
+    def _normalize_period(cls, v: Any) -> str:
+        p = jasp.qml.coerce_single_str(v, "pi2")
+        return p if p in ("pi", "pi2", "custom") else "pi2"
